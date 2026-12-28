@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>¿Dónde va mi tren?</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#14171c;--mute:#667085;--line:#e4e7ec;--acc:#0b57d0;--warn:#b54708}
+@media (prefers-color-scheme:dark){:root{--bg:#101317;--card:#191d23;--ink:#eef0f3;--mute:#98a2b3;--line:#2c323b;--acc:#7cacf8;--warn:#fdb022}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:560px;margin:auto;padding:14px;display:grid;gap:12px}
+h1{font-size:1.25rem;margin:0}
+small,.mute{color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+label{display:block;font-size:.8rem;color:var(--mute);margin-bottom:4px}
+select,button{width:100%;font:inherit;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{cursor:pointer;font-weight:600}
+button.primary{background:var(--acc);border-color:var(--acc);color:var(--card)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+#where{font-size:1.35rem;font-weight:700}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat b{display:block;font-size:1.5rem;font-variant-numeric:tabular-nums}
+#msg{color:var(--warn);font-size:.9rem}
+#msg:empty{display:none}
+#map{height:320px;border-radius:14px;border:1px solid var(--line);z-index:0}
+ol{list-style:none;margin:0;padding:0}
+li{position:relative;padding:0 0 18px 26px;display:flex;justify-content:space-between;gap:8px}
+li::before{content:"";position:absolute;left:5px;top:6px;width:11px;height:11px;border-radius:50%;border:2px solid var(--acc);background:var(--card);z-index:1}
+li::after{content:"";position:absolute;left:11px;top:14px;bottom:-6px;width:3px;background:var(--line)}
+li:last-child::after{display:none}
+li.done{color:var(--mute)}
+li.done::before,li.done::after{background:var(--acc)}
+li.next{font-weight:700}
+li.dest span:first-child::after{content:" · te bajas aquí";color:var(--acc);font-size:.8rem}
+li.here::before{background:var(--warn);border-color:var(--warn);box-shadow:0 0 0 5px color-mix(in srgb,var(--warn) 25%,transparent)}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>¿Dónde va mi tren?</h1>
+    <small>Seguimiento con tu GPS en trenes EFE. Proyecto personal, no oficial de EFE.</small>
+  </header>
+
+  <section class="card">
+    <label for="service">Servicio</label>
+    <select id="service"></select>
+    <div style="margin-top:10px">
+      <label for="dest">Me bajo en</label>
+      <select id="dest" disabled></select>
+    </div>
+    <div class="row">
+      <button id="start" class="primary" disabled>Seguir mi viaje</button>
+      <button id="sim" disabled>Simular viaje</button>
+    </div>
+  </section>
+
+  <div id="msg" role="status"></div>
+
+  <section class="card" aria-live="polite">
+    <div id="where">Elige tu servicio</div>
+    <div class="mute" id="sub">Luego toca “Seguir mi viaje” y permite la ubicación.</div>
+    <div class="stats">
+      <div class="stat"><span class="mute">Falta (distancia)</span><b id="dist">–</b><small id="distNext"></small></div>
+      <div class="stat"><span class="mute">Falta (tiempo aprox.)</span><b id="time">–</b><small id="timeNext"></small></div>
+    </div>
+    <div class="mute" id="extra" style="margin-top:8px"></div>
+  </section>
+
+  <div id="map"></div>
+  <section class="card"><ol id="list"></ol></section>
+  <small>Vías y estaciones: © colaboradores de OpenStreetMap. Los tiempos son estimaciones según la duración habitual del recorrido, no datos en vivo del tren.</small>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+"use strict";
+// min = duración aproximada del recorrido completo (ajustable)
+const SERVICES = {
+  nos:      {name:"Santiago – Nos", rel:7106218, min:27, from:"alameda"},
+  rancagua: {name:"Santiago – Rancagua", rel:14217248, min:70, from:"alameda"},
+  sfdo:     {name:"Santiago – San Fernando", rel:14240669, min:105, from:"alameda", near:true,
+             only:["alameda","san bernardo","buin zoo","buin","linderos","paine","hospital","san francisco","graneros","rancagua","requinoa","rosario","rengo","san fernando"]},
+  chillan:  {name:"Santiago – Chillán", rel:14240669, min:270, from:"alameda"},
+  limache:  {name:"Valparaíso – Limache", rel:7114437, min:61, from:"puerto"},
+  bio1:     {name:"Biotrén L1: Hualqui – Mercado", rel:6738372, min:60, from:"hualqui"},
+  bio2:     {name:"Biotrén L2: Concepción – Coronel", rel:2170438, min:45, from:"concepcion"}
+};
+const SERVERS = ["https://overpass-api.de/api/interpreter","https://overpass.private.coffee/api/interpreter","https://overpass.kumi.systems/api/interpreter"];
+const $ = id => document.getElementById(id);
+const store = {
+  get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}
+};
+
+/* ---------- geometría ---------- */
+const xy = (p,lat0) => [p[1]*111320*Math.cos(lat0*Math.PI/180), p[0]*110540];
+function meters(a,b){const l=(a[0]+b[0])/2,p=xy(a,l),q=xy(b,l);return Math.hypot(p[0]-q[0],p[1]-q[1])}
+function project(line,cum,pt){           // posición sobre la vía (s) y distancia a ella (off), en metros
+  let best={off:Infinity,s:0};
+  const P=xy(pt,pt[0]);
+  for(let i=1;i<line.length;i++){
+    const A=xy(line[i-1],pt[0]),B=xy(line[i],pt[0]),dx=B[0]-A[0],dy=B[1]-A[1],L=dx*dx+dy*dy;
+    const t=L?Math.max(0,Math.min(1,((P[0]-A[0])*dx+(P[1]-A[1])*dy)/L)):0;
+    const off=Math.hypot(P[0]-A[0]-t*dx,P[1]-A[1]-t*dy);
+    if(off<best.off) best={off,s:cum[i-1]+t*(cum[i]-cum[i-1])};
+  }
+  return best;
+}
+function chain(ways,ordered){
+  const rest=ways.map(w=>w.slice());
+  let start=0;
+  if(!ordered){                         // parte por un extremo suelto, el más alejado del centro
+    const ends=ways.flatMap((w,i)=>[[w[0],i],[w[w.length-1],i]]);
+    const c=[0,1].map(k=>ends.reduce((a,e)=>a+e[0][k],0)/ends.length);
+    const loose=ends.filter(e=>ends.filter(f=>meters(e[0],f[0])<2).length===1);
+    const far=(loose.length?loose:ends).sort((a,b)=>meters(b[0],c)-meters(a[0],c))[0];
+    start=far[1];
+  }
+  let line=rest.splice(start,1)[0], gaps=0;
+  if(rest.length){                      // orientar el primer tramo
+    const near=p=>Math.min(...(ordered?[rest[0]]:rest).map(w=>Math.min(meters(p,w[0]),meters(p,w[w.length-1]))));
+    if(near(line[0])<near(line[line.length-1])) line.reverse();
+  }
+  while(rest.length){
+    const end=line[line.length-1];
+    let bi=0,rev=false,bd=Infinity;
+    for(let i=0;i<(ordered?1:rest.length);i++){
+      const a=meters(end,rest[i][0]),b=meters(end,rest[i][rest[i].length-1]);
+      if(a<bd){bd=a;bi=i;rev=false} if(b<bd){bd=b;bi=i;rev=true}
+    }
+    const w=rest.splice(bi,1)[0]; if(rev) w.reverse();
+    if(!ordered && bd>1500) continue;   // ramal o desvío suelto
+    gaps+=bd; line=line.concat(w);
+  }
+  return {line,gaps};
+}
+const norm = n => (n||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+  .replace(/^(bio)?estacion\s+/,"").replace(/^central$/,"alameda").replace(/ de mostazal$/,"").trim();
+
+function build(json,cfg){
+  const rel=json.elements.find(e=>e.type==="relation");
+  if(!rel) throw new Error("sin recorrido");
+  const nodes=new Map(json.elements.filter(e=>e.type==="node").map(n=>[n.id,n]));
+  const ways=rel.members.filter(m=>m.type==="way"&&m.geometry&&!/platform/.test(m.role))
+                        .map(m=>m.geometry.filter(Boolean).map(g=>[g.lat,g.lon])).filter(w=>w.length>1);
+  if(!ways.length) throw new Error("sin vías");
+  let c=chain(ways,true); if(c.gaps>1500) c=chain(ways,false);
+  const line=c.line, cum=[0];
+  for(let i=1;i<line.length;i++) cum.push(cum[i-1]+meters(line[i-1],line[i]));
+  const stops=rel.members.filter(m=>m.type==="node"&&/^stop/.test(m.role)&&nodes.get(m.ref)?.tags?.name).map(m=>nodes.get(m.ref));
+  const pool=(cfg.near||stops.length<2)?[...nodes.values()].filter(n=>n.tags?.name&&n.tags.railway):stops;
+  const byName=new Map();
+  for(const n of pool){
+    const key=norm(n.tags.name);
+    if(cfg.only&&!cfg.only.includes(key)) continue;
+    const p=project(line,cum,[n.lat,n.lon]);
+    if(p.off<400 && (!byName.has(key)||p.off<byName.get(key).off))
+      byName.set(key,{name:n.tags.name.replace(/^(Bio)?[Ee]stación\s+/,""),lat:n.lat,lon:n.lon,s:p.s,off:p.off});
+  }
+  let stations=[...byName.values()].sort((a,b)=>a.s-b.s);
+  if(stations.length<2) throw new Error("sin estaciones");
+  const iFrom=stations.findIndex(s=>norm(s.name).includes(cfg.from));
+  if(iFrom>stations.length/2){           // dejar el origen primero
+    const total=cum[cum.length-1];
+    line.reverse(); const old=cum.slice().reverse(); cum.length=0; old.forEach(v=>cum.push(total-v));
+    stations.forEach(s=>s.s=total-s.s); stations.reverse();
+  }
+  return {line,cum,stations};
+}
+
+async function load(cfg){
+  const nearby='way(r.r)->.w;node(around.w:150)["railway"~"^(station|halt|stop)$"];out;';
+  const q=near=>`[out:json][timeout:90];relation(${cfg.rel})->.r;.r out geom;node(r.r);out;${near?nearby:""}`;
+  const ask=async query=>{
+    for(const url of SERVERS){
+      try{
+        const ctl=new AbortController(), t=setTimeout(()=>ctl.abort(),45000);
+        const r=await fetch(url,{method:"POST",body:new URLSearchParams({data:query}),signal:ctl.signal});
+        clearTimeout(t);
+        if(r.ok) return await r.json();
+      }catch{}
+    }
+    throw new Error("sin conexión con el servidor de mapas");
+  };
+  try{return build(await ask(q(cfg.near)),cfg)}
+  catch(e){ if(cfg.near||e.message!=="sin estaciones") throw e; return build(await ask(q(true)),cfg) }
+}
+
+/* ---------- estado ---------- */
+let key, data, map, layer, me, watch=null, timer=null, lock=null, history=[], last=null, request=0;
+const fmtD = m => m<1000 ? Math.round(m/10)*10+" m" : (m/1000).toFixed(1).replace(".",",")+" km";
+const fmtT = min => min<1 ? "<1 min" : min<60 ? Math.round(min)+" min" : Math.floor(Math.round(min)/60)+" h "+Math.round(min)%60+" min";
+
+function stop(){
+  if(watch!==null) navigator.geolocation.clearWatch(watch);
+  clearInterval(timer); watch=timer=null; history=[]; last=null;
+  lock?.release().catch(()=>{}); lock=null;
+  $("start").textContent="Seguir mi viaje"; $("sim").textContent="Simular viaje";
+}
+
+async function choose(k){
+  stop(); key=k; data=null; store.set("tren:service",k);
+  const mine=++request;
+  $("dest").disabled=$("start").disabled=$("sim").disabled=true;
+  $("dest").innerHTML=""; $("list").innerHTML=""; $("msg").textContent="";
+  $("where").textContent="Cargando recorrido…"; $("dist").textContent=$("time").textContent="–";
+  $("distNext").textContent=$("timeNext").textContent=$("extra").textContent="";
+  const cache=store.get("tren:v1:"+k);
+  let d=cache&&Date.now()-cache.at<30*864e5 ? cache.d : null;
+  if(!d){
+    try{ d=await load(SERVICES[k]); store.set("tren:v1:"+k,{at:Date.now(),d}); }
+    catch(e){
+      if(mine!==request) return;
+      $("where").textContent="No pude cargar el recorrido";
+      $("msg").textContent=`Detalle: ${e.message}. Revisa tu señal y toca aquí para reintentar.`;
+      $("msg").onclick=()=>{$("msg").onclick=null;choose(k)};
+      return;
+    }
+  }
+  if(mine!==request) return;
+  data=d;
+  $("dest").innerHTML=data.stations.map((s,i)=>`<option value="${i}"></option>`).join("");
+  data.stations.forEach((s,i)=>$("dest").options[i].textContent=s.name);
+  const saved=data.stations.findIndex(s=>s.name===store.get("tren:dest:"+k));
+  $("dest").value=saved>=0?saved:data.stations.length-1;
+  $("dest").disabled=$("start").disabled=$("sim").disabled=false;
+  $("where").textContent="Listo para partir";
+  $("sub").textContent=`${data.stations.length} estaciones. Toca “Seguir mi viaje” y permite la ubicación.`;
+  drawMap(); drawList();
+}
+
+function drawMap(){
+  if(!window.L){ $("map").textContent="El mapa no cargó; el resto funciona igual."; return }
+  if(!map){
+    map=L.map("map");
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap",maxZoom:19}).addTo(map);
+  }
+  layer?.remove(); me?.remove(); me=null;
+  layer=L.layerGroup().addTo(map);
+  L.polyline(data.line,{color:"#0b57d0",weight:5}).addTo(layer);
+  data.stations.forEach(s=>L.circleMarker([s.lat,s.lon],{radius:6,color:"#0b57d0",fillColor:"#fff",fillOpacity:1}).bindTooltip(s.name).addTo(layer));
+  map.fitBounds(L.latLngBounds(data.line),{padding:[20,20]});
+}
+
+function drawList(s, dir, next, here){
+  const dest=+$("dest").value, st=data.stations;
+  const order=st.map((_,i)=>i);
+  if(dir<0 || (dir===undefined && dest===0)) order.reverse();
+  $("list").replaceChildren(...order.map(i=>{
+    const li=document.createElement("li"), a=document.createElement("span"), b=document.createElement("small");
+    a.textContent=st[i].name;
+    if(s!==undefined){
+      const d=(st[i].s-s)*dir;
+      if(i===here) li.classList.add("here"); else if(d<0) li.classList.add("done"); else b.textContent=fmtD(d);
+      if(i===next) li.classList.add("next");
+    }
+    if(i===dest) li.classList.add("dest");
+    li.append(a,b); return li;
+  }));
+}
+
+function update(lat,lon,acc,t){
+  if(!data) return;
+  last=[lat,lon,acc,t];
+  if(window.L&&map){
+    if(!me){ me=L.circleMarker([lat,lon],{radius:9,color:"#fff",weight:3,fillColor:"#d92d20",fillOpacity:1}).addTo(map); map.setView([lat,lon],14) }
+    else { me.setLatLng([lat,lon]); if(!map.getBounds().pad(-.2).contains([lat,lon])) map.panTo([lat,lon]) }
+  }
+  const {line,cum,stations:st}=data, p=project(line,cum,[lat,lon]);
+  if(p.off>Math.max(1000,acc||0)){
+    $("where").textContent="Estás fuera del recorrido";
+    $("sub").textContent=`A ${fmtD(p.off)} de la vía de ${SERVICES[key].name}. Revisa el servicio elegido.`;
+    $("dist").textContent=$("time").textContent="–"; $("distNext").textContent=$("timeNext").textContent=$("extra").textContent="";
+    history=[]; drawList(); return;
+  }
+  history.push({s:p.s,t}); history=history.filter(h=>t-h.t<=90000);
+  const span=(t-history[0].t)/1000, moved=p.s-history[0].s;
+  let dest=+$("dest").value, changed="";
+  // si vas alejándote de un terminal elegido, vas en el otro sentido
+  const end=st.length-1;
+  if((dest===0||dest===end) && Math.abs(moved)>400 && moved*(st[dest].s-p.s)<0){
+    dest=dest===0?end:0; $("dest").value=dest; changed="Cambié el destino según tu sentido de viaje. ";
+  }
+  const target=st[dest], dir=target.s>=p.s?1:-1, left=Math.abs(target.s-p.s);
+  const here=st.findIndex(x=>Math.abs(x.s-p.s)<250);
+  const ahead=st.map((x,i)=>({i,d:(x.s-p.s)*dir})).filter(x=>x.d>=250).sort((a,b)=>a.d-b.d)[0];
+  const behind=st.map((x,i)=>({i,d:(p.s-x.s)*dir})).filter(x=>x.d>=0).sort((a,b)=>a.d-b.d)[0];
+  const pace=SERVICES[key].min/(st[end].s-st[0].s);   // minutos por metro según itinerario
+  const arrived=left<250, next=arrived?undefined:ahead?.i;
+  $("where").textContent = arrived ? `Llegaste a ${target.name}` :
+    here>=0 ? `En ${st[here].name}` :
+    behind&&ahead ? `Entre ${st[behind.i].name} y ${st[ahead.i].name}` : "En camino";
+  $("sub").textContent = next===undefined ? "¡No olvides tus cosas!" : `Próxima estación: ${st[next].name}`;
+  $("dist").textContent=arrived?"0 m":fmtD(left);
+  $("time").textContent=arrived?"0 min":fmtT(left*pace);
+  $("distNext").textContent=next===undefined?"":`Próxima: ${fmtD(ahead.d)}`;
+  $("timeNext").textContent=next===undefined?"":`Próxima: ${fmtT(ahead.d*pace)}`;
+  const eta=new Date(Date.now()+left*pace*60000).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit"});
+  const speed=span>15?Math.abs(moved)/span*3.6:0;
+  $("extra").textContent=arrived?"":`Llegada estimada ${eta}${speed>3?` · vas a ${Math.round(speed)} km/h`:""}`;
+  $("msg").textContent=changed+(acc>300?`Señal GPS débil (±${fmtD(acc)}).`:"");
+  drawList(p.s,dir,next,here>=0?here:undefined);
+}
+
+function keepAwake(){ navigator.wakeLock?.request("screen").then(l=>lock=l).catch(()=>{}) }
+
+$("start").onclick=()=>{
+  if(watch!==null){ stop(); return }
+  stop();
+  if(!navigator.geolocation){ $("msg").textContent="Este navegador no permite usar la ubicación."; return }
+  if(!isSecureContext){ $("msg").textContent="La ubicación solo funciona si la página se abre con https://"; return }
+  $("start").textContent="Detener"; $("where").textContent="Buscando señal GPS…"; keepAwake();
+  watch=navigator.geolocation.watchPosition(
+    g=>update(g.coords.latitude,g.coords.longitude,g.coords.accuracy,g.timestamp),
+    e=>{ $("msg").textContent=e.code===1?"Permiso de ubicación denegado. Actívalo en los ajustes del navegador para este sitio.":"Sin señal GPS por ahora, sigo intentando.";
+         if(e.code===1) stop() },
+    {enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+};
+
+$("sim").onclick=()=>{
+  if(timer){ stop(); return }
+  stop(); $("sim").textContent="Detener";
+  const {line,cum,stations:st}=data, dest=+$("dest").value;
+  let s=dest===0?st[st.length-1].s:st[0].s, t=Date.now();
+  const dir=st[dest].s>=s?1:-1;
+  const tick=()=>{
+    let i=cum.findIndex(c=>c>=s); if(i<1) i=1;
+    const f=(s-cum[i-1])/((cum[i]-cum[i-1])||1), a=line[i-1], b=line[i];
+    update(a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, 10, t);
+    if((st[dest].s-s)*dir<=0){ clearInterval(timer); timer=null; $("sim").textContent="Simular viaje"; return }
+    s+=dir*Math.min(350,Math.abs(st[dest].s-s)); t+=20000;
+  };
+  timer=setInterval(tick,700); tick();
+};
+
+$("dest").onchange=()=>{ store.set("tren:dest:"+key,data.stations[+$("dest").value].name); history=[]; last?update(...last):drawList() };
+$("service").onchange=e=>choose(e.target.value);
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&watch!==null) keepAwake() });
+
+for(const [k,v] of Object.entries(SERVICES)) $("service").add(new Option(v.name,k));
+const first=store.get("tren:service");
+$("service").value=SERVICES[first]?first:"nos";
+choose($("service").value);
+</script>
+</body>
+</html>
