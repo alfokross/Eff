@@ -17,6 +17,7 @@ small,.mute{color:var(--mute)}
 label{display:block;font-size:.8rem;color:var(--mute);margin-bottom:4px}
 select,button{width:100%;font:inherit;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 button{cursor:pointer;font-weight:600}
+button:disabled{opacity:.4;cursor:default}
 button.primary{background:var(--acc);border-color:var(--acc);color:var(--card)}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 #where{font-size:1.35rem;font-weight:700}
@@ -172,22 +173,47 @@ function build(json,cfg){
   return {line,cum,stations};
 }
 
-async function load(cfg){
+async function getJSON(url,options,ms){
+  const ctl=new AbortController(), t=setTimeout(()=>ctl.abort(),ms);
+  try{
+    const r=await fetch(url,{...options,signal:ctl.signal});
+    if(!r.ok) throw new Error(new URL(url).host+" respondió "+r.status);
+    return await r.json();
+  }catch(e){
+    if(e.name==="AbortError") throw new Error(new URL(url).host+" tardó demasiado");
+    throw e;
+  }finally{ clearTimeout(t) }
+}
+async function fromOverpass(cfg){
   const nearby='way(r.r)->.w;node(around.w:150)["railway"~"^(station|halt|stop)$"];out;';
-  const q=near=>`[out:json][timeout:90];relation(${cfg.rel})->.r;.r out geom;node(r.r);out;${near?nearby:""}`;
+  const q=near=>`[out:json][timeout:60];relation(${cfg.rel})->.r;.r out geom;node(r.r);out;${near?nearby:""}`;
   const ask=async query=>{
+    let fail;
     for(const url of SERVERS){
-      try{
-        const ctl=new AbortController(), t=setTimeout(()=>ctl.abort(),45000);
-        const r=await fetch(url,{method:"POST",body:new URLSearchParams({data:query}),signal:ctl.signal});
-        clearTimeout(t);
-        if(r.ok) return await r.json();
-      }catch{}
+      try{return await getJSON(url,{method:"POST",body:new URLSearchParams({data:query})},20000)}
+      catch(e){fail=e}
     }
-    throw new Error("sin conexión con el servidor de mapas");
+    throw fail;
   };
   try{return build(await ask(q(cfg.near)),cfg)}
   catch(e){ if(cfg.near||e.message!=="sin estaciones") throw e; return build(await ask(q(true)),cfg) }
+}
+// respaldo: API principal de OpenStreetMap, convertida al mismo formato
+async function fromOSM(cfg){
+  const full=id=>getJSON(`https://api.openstreetmap.org/api/0.6/relation/${id}/full.json`,{},40000);
+  const parts=await Promise.all([full(cfg.rel),...(cfg.only?[full(SERVICES.rancagua.rel)]:[])]);
+  const all=parts.flatMap(p=>p.elements), node=new Map(), way=new Map();
+  for(const e of all) if(e.type==="node") node.set(e.id,e); else if(e.type==="way") way.set(e.id,e);
+  const rel=parts[0].elements.find(e=>e.type==="relation"&&e.id===cfg.rel);
+  const members=rel.members.map(m=>m.type!=="way"?m:{...m,geometry:(way.get(m.ref)?.nodes||[]).map(i=>node.get(i)).filter(Boolean)});
+  return build({elements:[{type:"relation",members},...[...node.values()].filter(n=>n.tags?.name)]},cfg);
+}
+async function load(cfg){
+  try{return await fromOverpass(cfg)}
+  catch(first){
+    try{return await fromOSM(cfg)}
+    catch(second){ throw new Error(first.message+"; respaldo: "+second.message) }
+  }
 }
 
 /* ---------- estado ---------- */
@@ -207,6 +233,7 @@ async function choose(k){
   const mine=++request;
   $("dest").disabled=$("start").disabled=$("sim").disabled=true;
   $("dest").innerHTML=""; $("list").innerHTML=""; $("msg").textContent="";
+  $("sub").textContent="Puede tardar hasta un minuto la primera vez.";
   $("where").textContent="Cargando recorrido…"; $("dist").textContent=$("time").textContent="–";
   $("distNext").textContent=$("timeNext").textContent=$("extra").textContent="";
   const cache=store.get("tren:v1:"+k);
@@ -216,6 +243,7 @@ async function choose(k){
     catch(e){
       if(mine!==request) return;
       $("where").textContent="No pude cargar el recorrido";
+      $("sub").textContent="Toca el aviso naranjo para reintentar.";
       $("msg").textContent=`Detalle: ${e.message}. Revisa tu señal y toca aquí para reintentar.`;
       $("msg").onclick=()=>{$("msg").onclick=null;choose(k)};
       return;
@@ -306,6 +334,11 @@ function update(lat,lon,acc,t){
   drawList(p.s,dir,next,here>=0?here:undefined);
 }
 
+function denied(){
+  return /iPhone|iPad|iPod/.test(navigator.userAgent)
+    ? "El iPhone bloqueó la ubicación. Revisa: 1) Ajustes → Privacidad y seguridad → Localización: activada. 2) En esa lista, “Sitios web de Safari”: “Al usarse la app” y Ubicación exacta. 3) Ajustes → Apps → Safari → Ubicación: “Preguntar”. Luego cierra la pestaña y abre el enlace de nuevo en Safari."
+    : "Permiso de ubicación denegado. Permítela para este sitio en el navegador (candado junto a la dirección) y revisa que la ubicación del equipo esté encendida.";
+}
 function keepAwake(){ navigator.wakeLock?.request("screen").then(l=>lock=l).catch(()=>{}) }
 
 $("start").onclick=()=>{
@@ -316,8 +349,8 @@ $("start").onclick=()=>{
   $("start").textContent="Detener"; $("where").textContent="Buscando señal GPS…"; keepAwake();
   watch=navigator.geolocation.watchPosition(
     g=>update(g.coords.latitude,g.coords.longitude,g.coords.accuracy,g.timestamp),
-    e=>{ $("msg").textContent=e.code===1?"Permiso de ubicación denegado. Actívalo en los ajustes del navegador para este sitio.":"Sin señal GPS por ahora, sigo intentando.";
-         if(e.code===1) stop() },
+    e=>{ $("msg").textContent=e.code===1?denied():"Sin señal GPS por ahora, sigo intentando.";
+         if(e.code===1){ stop(); $("where").textContent="Sin permiso de ubicación" } },
     {enableHighAccuracy:true,maximumAge:5000,timeout:30000});
 };
 
