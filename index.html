@@ -5,53 +5,70 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>¿Dónde va mi tren?</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap">
 <style>
-:root{--bg:#f4f5f7;--card:#fff;--ink:#14171c;--mute:#667085;--line:#e4e7ec;--acc:#0b57d0;--warn:#b54708}
-@media (prefers-color-scheme:dark){:root{--bg:#101317;--card:#191d23;--ink:#eef0f3;--mute:#98a2b3;--line:#2c323b;--acc:#7cacf8;--warn:#fdb022}}
+:root{color-scheme:light;--navy:#0d2652;--blue:#2b4785;--red:#d72d34;--bg:#dbe2f1;--ink:#1f2733;--mute:#5d6675;--line:#cfd4dc}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-main{max-width:560px;margin:auto;padding:14px;display:grid;gap:12px}
-h1{font-size:1.25rem;margin:0}
-small,.mute{color:var(--mute)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
-label{display:block;font-size:.8rem;color:var(--mute);margin-bottom:4px}
-select,button{width:100%;font:inherit;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
-button{cursor:pointer;font-weight:600}
-button:disabled{opacity:.4;cursor:default}
-button.primary{background:var(--acc);border-color:var(--acc);color:var(--card)}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-#where{font-size:1.35rem;font-weight:700}
-.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-.stat{border:1px solid var(--line);border-radius:10px;padding:10px}
-.stat b{display:block;font-size:1.5rem;font-variant-numeric:tabular-nums}
-#msg{color:var(--warn);font-size:.9rem}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Ubuntu,system-ui,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+.top{background:var(--navy);color:#fff;font-size:.85rem;text-align:center;padding:calc(9px + env(safe-area-inset-top)) 12px 9px}
+header{background:#fff;padding:14px 20px}
+h1{margin:0;font-size:1.6rem;color:var(--navy);line-height:1.15}
+h1 span{color:var(--red)}
+.hero{position:relative;overflow:hidden;background:linear-gradient(105deg,var(--navy) 45%,#3565b5);color:#fff;padding:22px 64px 54px 20px}
+.hero::after{content:"";position:absolute;top:-20%;bottom:-20%;right:18px;width:22px;background:var(--red);box-shadow:16px 0 0 #fff,32px 0 0 #4477d0;transform:skewX(-9deg)}
+#where{font-size:1.5rem;font-weight:700;line-height:1.2}
+#sub{opacity:.9;margin-top:4px}
+main{max-width:560px;margin:-34px auto 0;padding:0 14px 20px;display:grid;gap:12px;position:relative}
+.card{background:#fff;border-radius:18px;padding:18px;box-shadow:0 3px 12px #0d265220;min-width:0}
+.planner{border-radius:36px 36px 18px 18px;padding:22px}
+h2{margin:0 0 14px;font-size:1.25rem;color:var(--blue)}
+label{display:flex;align-items:center;gap:5px;color:var(--blue);margin-bottom:5px}
+select,button{width:100%;font:inherit;padding:11px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);min-width:0}
+#service{background-color:var(--navy);color:#fff;border-color:var(--navy)}
+button{cursor:pointer;font-weight:700;border-radius:30px;border-color:var(--blue);color:var(--blue)}
+button.primary{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled,select:disabled{opacity:.45;cursor:default}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:14px}
+#msg{background:#fff;border:2px solid var(--red);border-radius:10px;padding:10px 14px;font-size:.9rem}
 #msg:empty{display:none}
-#map{height:320px;border-radius:14px;border:1px solid var(--line);z-index:0}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center}
+.stat+.stat{border-left:1px solid var(--line)}
+.stat span,.stat small{display:block;font-size:.75rem;color:var(--mute);min-height:1.1em}
+.stat b{display:block;font-size:1.45rem;color:var(--navy);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:8px;border-radius:8px;background:var(--bg);margin:14px 0 8px;overflow:hidden}
+#progress{height:100%;width:0;background:var(--red);transition:width .6s}
+#extra{text-align:center;color:var(--mute);font-size:.9rem;min-height:1.2em}
+#mapbox{position:relative}
+#recenter{position:absolute;right:10px;bottom:28px;z-index:1;width:auto;padding:9px 16px;background:var(--navy);border-color:var(--navy);color:#fff;box-shadow:0 2px 8px #0005}
+#recenter[hidden]{display:none}
+#map{height:380px;border-radius:18px;background:#fff;z-index:0;box-shadow:0 3px 12px #0d265220}
 ol{list-style:none;margin:0;padding:0}
-li{position:relative;padding:0 0 18px 26px;display:flex;justify-content:space-between;gap:8px}
-li::before{content:"";position:absolute;left:5px;top:6px;width:11px;height:11px;border-radius:50%;border:2px solid var(--acc);background:var(--card);z-index:1}
-li::after{content:"";position:absolute;left:11px;top:14px;bottom:-6px;width:3px;background:var(--line)}
+li{position:relative;padding:0 0 18px 28px;display:flex;justify-content:space-between;gap:8px}
+li::before{content:"";position:absolute;left:5px;top:5px;width:13px;height:13px;border-radius:50%;border:3px solid var(--blue);background:#fff;z-index:1}
+li::after{content:"";position:absolute;left:10px;top:14px;bottom:-6px;width:3px;background:var(--blue)}
 li:last-child::after{display:none}
 li.done{color:var(--mute)}
-li.done::before,li.done::after{background:var(--acc)}
-li.next{font-weight:700}
-li.dest span:first-child::after{content:" · te bajas aquí";color:var(--acc);font-size:.8rem}
-li.here::before{background:var(--warn);border-color:var(--warn);box-shadow:0 0 0 5px color-mix(in srgb,var(--warn) 25%,transparent)}
+li.done::before,li.done::after{border-color:var(--line);background:var(--line)}
+li.next{font-weight:700;color:var(--navy)}
+li.dest span:first-child::after{content:" · te bajas aquí";color:var(--red);font-size:.8rem}
+li.here::before{background:var(--red);border-color:var(--red);box-shadow:0 0 0 5px #d72d3440}
+footer{font-size:.75rem;color:var(--mute);text-align:center}
 </style>
 </head>
 <body>
+<div class="top">Proyecto personal · No es un sitio oficial de EFE</div>
+<header><h1>¿Dónde va<br>mi tren<span>?</span></h1></header>
+<div class="hero" aria-live="polite">
+  <div id="where">Elige tu servicio</div>
+  <div id="sub">Luego toca “Seguir mi viaje” y permite la ubicación.</div>
+</div>
 <main>
-  <header>
-    <h1>¿Dónde va mi tren?</h1>
-    <small>Seguimiento con tu GPS en trenes EFE. Proyecto personal, no oficial de EFE.</small>
-  </header>
-
-  <section class="card">
-    <label for="service">Servicio</label>
-    <select id="service"></select>
-    <div style="margin-top:10px">
-      <label for="dest">Me bajo en</label>
-      <select id="dest" disabled></select>
+  <section class="card planner">
+    <h2>Sigue tu viaje</h2>
+    <select id="service" aria-label="Servicio"></select>
+    <div class="row">
+      <div><label for="from"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 1a8 8 0 0 0-8 8c0 6 8 14 8 14s8-8 8-14a8 8 0 0 0-8-8zm0 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/></svg>Desde:</label><select id="from" disabled></select></div>
+      <div><label for="dest"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 1a8 8 0 0 0-8 8c0 6 8 14 8 14s8-8 8-14a8 8 0 0 0-8-8zm0 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/></svg>Hasta:</label><select id="dest" disabled></select></div>
     </div>
     <div class="row">
       <button id="start" class="primary" disabled>Seguir mi viaje</button>
@@ -61,19 +78,19 @@ li.here::before{background:var(--warn);border-color:var(--warn);box-shadow:0 0 0
 
   <div id="msg" role="status"></div>
 
-  <section class="card" aria-live="polite">
-    <div id="where">Elige tu servicio</div>
-    <div class="mute" id="sub">Luego toca “Seguir mi viaje” y permite la ubicación.</div>
+  <section class="card">
     <div class="stats">
-      <div class="stat"><span class="mute">Falta (distancia)</span><b id="dist">–</b><small id="distNext"></small></div>
-      <div class="stat"><span class="mute">Falta (tiempo aprox.)</span><b id="time">–</b><small id="timeNext"></small></div>
+      <div class="stat"><span>Distancia</span><b id="dist">–</b><small id="distNext"></small></div>
+      <div class="stat"><span>Tiempo aprox.</span><b id="time">–</b><small id="timeNext"></small></div>
+      <div class="stat"><span>Velocidad</span><b id="speed">–</b><small id="speedNote">km/h</small></div>
     </div>
-    <div class="mute" id="extra" style="margin-top:8px"></div>
+    <div class="bar"><div id="progress"></div></div>
+    <div id="extra"></div>
   </section>
 
-  <div id="map"></div>
+  <div id="mapbox"><div id="map"></div><button id="recenter" hidden>◎ Centrar en mí</button></div>
   <section class="card"><ol id="list"></ol></section>
-  <small>Vías y estaciones: © colaboradores de OpenStreetMap. Los tiempos son estimaciones según la duración habitual del recorrido, no datos en vivo del tren.</small>
+  <footer>Vías y estaciones: © colaboradores de OpenStreetMap. Los tiempos son estimaciones según la duración habitual del recorrido, no datos en vivo del tren.</footer>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -217,13 +234,26 @@ async function load(cfg){
 }
 
 /* ---------- estado ---------- */
-let key, data, map, layer, me, watch=null, timer=null, lock=null, history=[], last=null, request=0;
+let key, data, map, layer, me, watch=null, timer=null, lock=null, history=[], last=null, request=0, follow=true;
+let fixes=[], lastFixAt=0, startS=null, stale=null;
+// usa la velocidad que entrega el GPS; si no viene, la calcula con los últimos 15 segundos
+function speedKmh(lat,lon,acc,t,v){
+  if(v!=null&&v>=0){ fixes=[]; return v*3.6 }
+  if(acc>50) return null;
+  fixes.push({p:[lat,lon],t}); fixes=fixes.filter(f=>t-f.t<=15000);
+  const span=(t-fixes[0].t)/1000;
+  if(span<5) return null;
+  const k=meters(fixes[0].p,[lat,lon])/span*3.6;
+  return k>220?null:k;
+}
+function showSpeed(k,note="km/h"){ $("speed").textContent=k==null?"–":k<3?0:Math.round(k); $("speedNote").textContent=note }
+function resetTrip(){ clearInterval(stale); stale=null; fixes=[]; startS=null; showSpeed(null); $("progress").style.width="0" }
 const fmtD = m => m<1000 ? Math.round(m/10)*10+" m" : (m/1000).toFixed(1).replace(".",",")+" km";
 const fmtT = min => min<1 ? "<1 min" : min<60 ? Math.round(min)+" min" : Math.floor(Math.round(min)/60)+" h "+Math.round(min)%60+" min";
 
 function stop(){
   if(watch!==null) navigator.geolocation.clearWatch(watch);
-  clearInterval(timer); watch=timer=null; history=[]; last=null;
+  clearInterval(timer); watch=timer=null; history=[]; last=null; resetTrip();
   lock?.release().catch(()=>{}); lock=null;
   $("start").textContent="Seguir mi viaje"; $("sim").textContent="Simular viaje";
 }
@@ -231,8 +261,8 @@ function stop(){
 async function choose(k){
   stop(); key=k; data=null; store.set("tren:service",k);
   const mine=++request;
-  $("dest").disabled=$("start").disabled=$("sim").disabled=true;
-  $("dest").innerHTML=""; $("list").innerHTML=""; $("msg").textContent="";
+  $("from").disabled=$("dest").disabled=$("start").disabled=$("sim").disabled=true;
+  $("from").innerHTML=$("dest").innerHTML=""; $("list").innerHTML=""; $("msg").textContent="";
   $("sub").textContent="Puede tardar hasta un minuto la primera vez.";
   $("where").textContent="Cargando recorrido…"; $("dist").textContent=$("time").textContent="–";
   $("distNext").textContent=$("timeNext").textContent=$("extra").textContent="";
@@ -251,26 +281,34 @@ async function choose(k){
   }
   if(mine!==request) return;
   data=d;
-  $("dest").innerHTML=data.stations.map((s,i)=>`<option value="${i}"></option>`).join("");
-  data.stations.forEach((s,i)=>$("dest").options[i].textContent=s.name);
+  $("from").add(new Option("Mi ubicación",""));
+  data.stations.forEach((s,i)=>{ $("from").add(new Option(s.name,i)); $("dest").add(new Option(s.name,i)) });
   const saved=data.stations.findIndex(s=>s.name===store.get("tren:dest:"+k));
   $("dest").value=saved>=0?saved:data.stations.length-1;
-  $("dest").disabled=$("start").disabled=$("sim").disabled=false;
+  $("from").disabled=$("dest").disabled=$("start").disabled=$("sim").disabled=false;
   $("where").textContent="Listo para partir";
   $("sub").textContent=`${data.stations.length} estaciones. Toca “Seguir mi viaje” y permite la ubicación.`;
   drawMap(); drawList();
 }
 
+// si la persona mueve el mapa, deja de seguirla hasta que toque "Centrar en mí"
+function setFollow(on){ follow=on; $("recenter").hidden=on||!me }
 function drawMap(){
   if(!window.L){ $("map").textContent="El mapa no cargó; el resto funciona igual."; return }
   if(!map){
     map=L.map("map");
+    const free=()=>setFollow(false), box=$("map");
+    map.on("dragstart",free);
+    box.addEventListener("wheel",free,{passive:true,capture:true});
+    box.addEventListener("dblclick",free,true);
+    box.addEventListener("touchstart",e=>{if(e.touches.length>1) free()},{passive:true,capture:true});
+    box.addEventListener("click",e=>{if(e.target.closest(".leaflet-control-zoom")) free()},true);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap",maxZoom:19}).addTo(map);
   }
-  layer?.remove(); me?.remove(); me=null;
+  layer?.remove(); me?.remove(); me=null; setFollow(true);
   layer=L.layerGroup().addTo(map);
-  L.polyline(data.line,{color:"#0b57d0",weight:5}).addTo(layer);
-  data.stations.forEach(s=>L.circleMarker([s.lat,s.lon],{radius:6,color:"#0b57d0",fillColor:"#fff",fillOpacity:1}).bindTooltip(s.name).addTo(layer));
+  L.polyline(data.line,{color:"#2b4785",weight:5}).addTo(layer);
+  data.stations.forEach(s=>L.circleMarker([s.lat,s.lon],{radius:6,color:"#d72d34",fillColor:"#fff",fillOpacity:1}).bindTooltip(s.name).addTo(layer));
   map.fitBounds(L.latLngBounds(data.line),{padding:[20,20]});
 }
 
@@ -291,22 +329,28 @@ function drawList(s, dir, next, here){
   }));
 }
 
-function update(lat,lon,acc,t){
+function update(lat,lon,acc,t,v){
   if(!data) return;
-  last=[lat,lon,acc,t];
+  last=[lat,lon,acc,t,v];
   if(window.L&&map){
-    if(!me){ me=L.circleMarker([lat,lon],{radius:9,color:"#fff",weight:3,fillColor:"#d92d20",fillOpacity:1}).addTo(map); map.setView([lat,lon],14) }
-    else { me.setLatLng([lat,lon]); if(!map.getBounds().pad(-.2).contains([lat,lon])) map.panTo([lat,lon]) }
+    if(!me){
+      me=L.circleMarker([lat,lon],{radius:9,color:"#fff",weight:3,fillColor:"#d92d20",fillOpacity:1}).addTo(map);
+      if(follow) map.setView([lat,lon],14); else setFollow(false);
+    } else {
+      me.setLatLng([lat,lon]);
+      if(follow && !map.getBounds().pad(-.2).contains([lat,lon])) map.panTo([lat,lon]);
+    }
   }
   const {line,cum,stations:st}=data, p=project(line,cum,[lat,lon]);
   if(p.off>Math.max(1000,acc||0)){
     $("where").textContent="Estás fuera del recorrido";
     $("sub").textContent=`A ${fmtD(p.off)} de la vía de ${SERVICES[key].name}. Revisa el servicio elegido.`;
     $("dist").textContent=$("time").textContent="–"; $("distNext").textContent=$("timeNext").textContent=$("extra").textContent="";
-    history=[]; drawList(); return;
+    history=[]; showSpeed(null); $("progress").style.width="0"; drawList(); return;
   }
-  history.push({s:p.s,t}); history=history.filter(h=>t-h.t<=90000);
-  const span=(t-history[0].t)/1000, moved=p.s-history[0].s;
+  if(!(acc>200)) history.push({s:p.s,t});
+  history=history.filter(h=>t-h.t<=90000);
+  const moved=history.length?p.s-history[0].s:0;
   let dest=+$("dest").value, changed="";
   // si vas alejándote de un terminal elegido, vas en el otro sentido
   const end=st.length-1;
@@ -328,8 +372,13 @@ function update(lat,lon,acc,t){
   $("distNext").textContent=next===undefined?"":`Próxima: ${fmtD(ahead.d)}`;
   $("timeNext").textContent=next===undefined?"":`Próxima: ${fmtT(ahead.d*pace)}`;
   const eta=new Date(Date.now()+left*pace*60000).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit"});
-  const speed=span>15?Math.abs(moved)/span*3.6:0;
-  $("extra").textContent=arrived?"":`Llegada estimada ${eta}${speed>3?` · vas a ${Math.round(speed)} km/h`:""}`;
+  $("extra").textContent=arrived?"":`Llegada estimada ${eta}`;
+  showSpeed(speedKmh(lat,lon,acc,t,v));
+  const origin=$("from").value;
+  if(origin!=="") startS=st[+origin].s; else if(startS===null&&!(acc>200)) startS=p.s;
+  const whole=startS===null?0:target.s-startS;
+  const done=arrived?1:whole?Math.max(0,Math.min(1,(p.s-startS)/whole)):0;
+  $("progress").style.width=done*100+"%";
   $("msg").textContent=changed+(acc>300?`Señal GPS débil (±${fmtD(acc)}).`:"");
   drawList(p.s,dir,next,here>=0?here:undefined);
 }
@@ -346,30 +395,35 @@ $("start").onclick=()=>{
   stop();
   if(!navigator.geolocation){ $("msg").textContent="Este navegador no permite usar la ubicación."; return }
   if(!isSecureContext){ $("msg").textContent="La ubicación solo funciona si la página se abre con https://"; return }
-  $("start").textContent="Detener"; $("where").textContent="Buscando señal GPS…"; keepAwake();
+  setFollow(true); $("start").textContent="Detener"; $("where").textContent="Buscando señal GPS…"; keepAwake();
   watch=navigator.geolocation.watchPosition(
-    g=>update(g.coords.latitude,g.coords.longitude,g.coords.accuracy,g.timestamp),
+    g=>{ lastFixAt=Date.now(); update(g.coords.latitude,g.coords.longitude,g.coords.accuracy,g.timestamp,g.coords.speed) },
     e=>{ $("msg").textContent=e.code===1?denied():"Sin señal GPS por ahora, sigo intentando.";
          if(e.code===1){ stop(); $("where").textContent="Sin permiso de ubicación" } },
-    {enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+    {enableHighAccuracy:true,maximumAge:1000,timeout:30000});
+  lastFixAt=Date.now();   // si el GPS deja de reportar, no dejar una velocidad antigua en pantalla
+  stale=setInterval(()=>{ if(Date.now()-lastFixAt>8000){ fixes=[]; showSpeed(null,"sin señal") } },2000);
 };
 
 $("sim").onclick=()=>{
   if(timer){ stop(); return }
-  stop(); $("sim").textContent="Detener";
+  stop(); setFollow(true); $("sim").textContent="Detener";
   const {line,cum,stations:st}=data, dest=+$("dest").value;
-  let s=dest===0?st[st.length-1].s:st[0].s, t=Date.now();
+  const origin=$("from").value;
+  let s=origin!==""&&+origin!==dest ? st[+origin].s : dest===0?st[st.length-1].s:st[0].s, t=Date.now();
   const dir=st[dest].s>=s?1:-1;
   const tick=()=>{
     let i=cum.findIndex(c=>c>=s); if(i<1) i=1;
     const f=(s-cum[i-1])/((cum[i]-cum[i-1])||1), a=line[i-1], b=line[i];
-    update(a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, 10, t);
+    update(a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, 10, t, 17.5);
     if((st[dest].s-s)*dir<=0){ clearInterval(timer); timer=null; $("sim").textContent="Simular viaje"; return }
     s+=dir*Math.min(350,Math.abs(st[dest].s-s)); t+=20000;
   };
   timer=setInterval(tick,700); tick();
 };
 
+$("from").onchange=()=>{ startS=null; if(last) update(...last) };
+$("recenter").onclick=()=>{ setFollow(true); if(last) map.setView([last[0],last[1]],Math.max(map.getZoom(),14)) };
 $("dest").onchange=()=>{ store.set("tren:dest:"+key,data.stations[+$("dest").value].name); history=[]; last?update(...last):drawList() };
 $("service").onchange=e=>choose(e.target.value);
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&watch!==null) keepAwake() });
