@@ -101,11 +101,16 @@ const SERVICES = {
   nos:      {name:"Santiago – Nos", rel:7106218, min:27, from:"alameda"},
   rancagua: {name:"Santiago – Rancagua", rel:14217248, min:70, from:"alameda"},
   sfdo:     {name:"Santiago – San Fernando", rel:14240669, min:105, from:"alameda", near:true,
-             only:["alameda","san bernardo","buin zoo","buin","linderos","paine","hospital","san francisco","graneros","rancagua","requinoa","rosario","rengo","san fernando"]},
+             only:["alameda","san bernardo","buin zoo","buin","linderos","paine","hospital","san francisco","graneros","rancagua","requinoa","rosario","rengo","san fernando"],
+             extra:[["Requínoa",-34.2859181,-70.8153608],["Rosario",-34.3495527,-70.8405634],["Rengo",-34.4075795,-70.8671771],["San Fernando",-34.590206,-70.982848]]},
   chillan:  {name:"Santiago – Chillán", rel:14240669, min:270, from:"alameda"},
   limache:  {name:"Valparaíso – Limache", rel:7114437, min:61, from:"puerto"},
   bio1:     {name:"Biotrén L1: Hualqui – Mercado", rel:6738372, min:60, from:"hualqui"},
-  bio2:     {name:"Biotrén L2: Concepción – Coronel", rel:2170438, min:45, from:"concepcion"}
+  bio2:     {name:"Biotrén L2: Concepción – Coronel", rel:2170438, min:45, from:"concepcion"},
+  laja:     {name:"Talcahuano – Laja", rel:6757915, min:120, from:"mercado"},
+  talca:    {name:"Talca – Constitución", rel:6855721, min:180, from:"talca"},
+  victoria: {name:"Temuco – Victoria", rel:15951637, min:80, from:"temuco"},
+  montt:    {name:"Llanquihue – Puerto Montt", rel:18446339, min:40, from:"llanquihue"}
 };
 const SERVERS = ["https://overpass-api.de/api/interpreter","https://overpass.private.coffee/api/interpreter","https://overpass.kumi.systems/api/interpreter"];
 const $ = id => document.getElementById(id);
@@ -172,7 +177,8 @@ function build(json,cfg){
   const stops=rel.members.filter(m=>m.type==="node"&&/^stop/.test(m.role)&&nodes.get(m.ref)?.tags?.name).map(m=>nodes.get(m.ref));
   const pool=(cfg.near||stops.length<2)?[...nodes.values()].filter(n=>n.tags?.name&&n.tags.railway):stops;
   const byName=new Map();
-  for(const n of pool){
+  const extra=(cfg.extra||[]).filter(e=>!pool.some(n=>norm(n.tags.name)===norm(e[0]))).map(e=>({lat:e[1],lon:e[2],tags:{name:e[0]}}));
+  for(const n of [...pool,...extra]){
     const key=norm(n.tags.name);
     if(cfg.only&&!cfg.only.includes(key)) continue;
     const p=project(line,cum,[n.lat,n.lon]);
@@ -226,6 +232,11 @@ async function fromOSM(cfg){
   return build({elements:[{type:"relation",members},...[...node.values()].filter(n=>n.tags?.name)]},cfg);
 }
 async function load(cfg){
+  if(cfg.rel===18446339){
+    const j=await getJSON(`https://api.openstreetmap.org/api/0.6/relation/${cfg.rel}.json`,{},20000);
+    const child=j.elements[0].members.find(m=>m.type==="relation");
+    if(child) cfg={...cfg,rel:child.ref};
+  }
   try{return await fromOverpass(cfg)}
   catch(first){
     try{return await fromOSM(cfg)}
@@ -266,10 +277,10 @@ async function choose(k){
   $("sub").textContent="Puede tardar hasta un minuto la primera vez.";
   $("where").textContent="Cargando recorrido…"; $("dist").textContent=$("time").textContent="–";
   $("distNext").textContent=$("timeNext").textContent=$("extra").textContent="";
-  const cache=store.get("tren:v1:"+k);
+  const cache=store.get("tren:v2:"+k);
   let d=cache&&Date.now()-cache.at<30*864e5 ? cache.d : null;
   if(!d){
-    try{ d=await load(SERVICES[k]); store.set("tren:v1:"+k,{at:Date.now(),d}); }
+    try{ d=await load(SERVICES[k]); store.set("tren:v2:"+k,{at:Date.now(),d}); }
     catch(e){
       if(mine!==request) return;
       $("where").textContent="No pude cargar el recorrido";
